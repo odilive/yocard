@@ -50,6 +50,15 @@ const artifacts=path.join(root,'artifacts');fs.mkdirSync(artifacts,{recursive:tr
     await page.locator('#editForm [data-close="editor"]').last().click();
     await page.locator('[data-card="hana"]').click();
     assert((await page.locator('.card-toolbar .source-links a').nth(1).getAttribute('href')).endsWith('/2934'));
+    assert((await page.locator('.card-meta').innerText()).includes('캐시백형(결제계좌)'));
+    assert((await page.locator('#sharedLimits').innerText()).includes('약 6.7%'));
+    assert((await page.locator('[data-benefit-row="hana-px"]').innerText()).includes('미적용'));
+    assert((await page.locator('[data-benefit-row="hana-starbucks"]').innerText()).includes('적용'));
+    assert.equal(await page.locator('.fact-anchor').count(),0);
+    assert.equal(await page.locator('.benefit-facts [data-limit]').count(),0);
+    assert(!(await page.locator('[data-benefit-row="hana-cu"]').innerText()).includes('T멤버십'));
+    const hanaOrder=await page.locator('.benefit-group [data-benefit-row]').evaluateAll(rows=>rows.map(row=>row.dataset.benefitRow));
+    assert.deepEqual(hanaOrder.slice(0,7),['hana-px','hana-shop-easy','hana-cu','hana-shopping','hana-restaurant','hana-starbucks','hana-fastfood']);
     assert((await page.locator('[data-benefit-row="hana-px"]').innerText()).includes('100,000원'));
     assert((await page.locator('[data-benefit-row="hana-px"]').innerText()).includes('30,000원 미만'));
     await page.locator('[data-edit="hana-px"]').click();
@@ -78,6 +87,7 @@ const artifacts=path.join(root,'artifacts');fs.mkdirSync(artifacts,{recursive:tr
     await page.locator('#editForm [data-close="editor"]').last().click();
     assert((await page.locator('[data-benefit-row="starbucks-hyundai-stars"]').innerText()).includes('다음 달로 이월'));
     await page.locator('[data-card="woori-point"]').click();
+    assert((await page.locator('.card-meta').innerText()).includes('적립형(모아포인트)'));
     assert((await page.locator('[data-benefit-row="woori-point-cafe3"]').innerText()).includes('0.8% 대신 적용'));
     assert((await page.locator('[data-benefit-row="woori-point-cafe3"]').innerText()).includes('3% 추가'));
     await page.locator('[data-edit-card]').click();

@@ -35,6 +35,14 @@
     const tier=[...l.tiers].reverse().find(t=>spend>=t.min_spend);
     return tier?unit(tier.cap,l.unit):'해당 실적 구간 없음';
   }
+  function limitRatio(l,spend,card){
+    const comparable=l.unit==='KRW'||(l.unit==='POINT'&&card?.reward_medium==='모아포인트');
+    if(!spend||l.state!=='value'||l.metric!=='reward'||!comparable)return null;
+    const tier=[...l.tiers].reverse().find(t=>spend>=t.min_spend);
+    if(!tier)return null;
+    const ratio=Math.round((tier.cap/spend*100)*10)/10;
+    return `${Number.isInteger(ratio)?ratio:ratio.toFixed(1)}%`;
+  }
   function fields(doc,b,targets){
     const list=[{label:'전월 실적',value:M.conditionText(b,'min_spend'),unknown:b.min_spend_state==='unknown'},
       {label:'건당 이용 조건',value:M.conditionText(b,'min_amount'),unknown:b.min_amount_state==='unknown'}];
@@ -42,7 +50,7 @@
     const individual=doc.limits.filter(l=>l.scope==='benefit'&&l.benefit_ids.includes(b.id)).sort((a,c)=>order[a.period]-order[c.period]||({reward:0,count:1,spend:2}[a.metric]-{reward:0,count:1,spend:2}[c.metric]));
     const shared=doc.limits.filter(l=>l.scope==='shared'&&l.benefit_ids.includes(b.id));
     for(const l of individual)list.push({label:limitName(l),value:limitValue(l),limitId:l.id,unknown:l.state==='unknown'});
-    if(shared.length)list.push({label:'통합한도',value:shared.map(l=>l.name).join(' · '),sharedIds:shared.map(l=>l.id)});
+    list.push({label:'통합한도',value:shared.length?`적용 (${shared.map(l=>l.name).join(' · ')})`:'미적용',sharedIds:shared.map(l=>l.id)});
     if(b.rule_config.group_qualification_exception)list.push({label:'실적 예외',value:'통합한도 실적 미달 구간에서도 이 혜택 제공'});
     if(b.payment_method)list.push({label:'결제 방식',value:M.paymentLabels[b.payment_method]||b.payment_method});
     if(b.channel!=='any')list.push({label:'이용 경로',value:b.channel==='online'?'온라인':'오프라인'});
@@ -57,9 +65,10 @@
     return list;
   }
   function notes(doc,b){
-    const lines=b.notes.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+    const lines=b.notes.split(/\r?\n|\s+·\s+/).map(s=>s.trim()).filter(Boolean);
     return [...new Set(lines.filter(line=>{
       // Suppress only exact kinds of imported prose now represented by live fields.
+      if(/T\s*멤버십/i.test(line))return false;
       if(b.rule_type==='accumulated'&&(/^당월 이용금액 누적 .+마다 별 .+$/.test(line)||/^.+ 미만 잔여금액은 다음 달로 이월$/.test(line)))return false;
       if(/^적립 한도 없음$/.test(line)&&doc.limits.some(l=>l.state==='unlimited'&&l.benefit_ids.includes(b.id)))return false;
       if(/^기본·특별 적립률에 .+ 추가$/.test(line)&&doc.relations.some(r=>r.benefit_id===b.id&&r.kind==='add'))return false;
@@ -85,11 +94,6 @@
     const added=doc.relations.filter(r=>r.benefit_id===b.id&&r.kind==='add').map(r=>get(r.related_id)).filter(Boolean);
     if(added.length)result.push(`기본·대상별 혜택에 ${reward(b)} 추가 ${rewardKinds[b.reward_kind]||'제공'}`);
     for(const r of doc.relations.filter(r=>r.kind==='exclude'&&(r.benefit_id===b.id||r.related_id===b.id))){const other=get(r.benefit_id===b.id?r.related_id:r.benefit_id);if(other)result.push(`${title(other,targets)} ${reward(other)}와 중복 적용 불가`);}
-    for(const [id,policy] of Object.entries(b.membership_policy?.exceptions||{})){
-      const status=policy.discount;if(!['allowed','blocked'].includes(status))continue;
-      const merchant=targets.find(t=>t.id===id.replace(/^skt-/,''));
-      result.push(`T멤버십${merchant?' '+merchant.name:''} 할인과 ${status==='allowed'?'함께 사용 가능':'중복 적용 불가'}`);
-    }
     return [...new Set(result)];
   }
   function groups(doc,targets){
@@ -102,9 +106,13 @@
       const rewards=[...new Set(benefits.map(reward))];
       result.push({id,benefits,title:titles.join(' · '),reward:rewards.length===1?rewards[0]:null});
     };
-    for(const s of [...doc.sections].sort((a,b)=>a.sort_order-b.sort_order))append(s.id,s.benefit_ids);
+    const hanaOrder=['hana-px','hana-shop-easy','hana-cu','hana-shopping','hana-restaurant','hana-starbucks','hana-fastfood','hana-cgv-snack','hana-delivery-desire','hana-digital','hana-hotel','hana-park','hana-test','hana-book','hana-taxi-desire','hana-transit','hana-rail'];
+    const samsungOrder=['samsung-happy-voucher','samsung-happy-department','samsung-happy-mart','samsung-happy-online','samsung-happy-daiso','samsung-happy-fresh','samsung-happy-care','samsung-happy-book','samsung-happy-gas','samsung-happy-living','samsung-happy-telecom','samsung-happy-streaming','samsung-happy-overseas','samsung-happy-shinsegae'];
+    const order=doc.card.id==='hana'?hanaOrder:doc.card.id==='samsung-happiness-v2'?samsungOrder:null;
+    const rank=s=>{if(!order)return s.sort_order;const ranks=s.benefit_ids.map(id=>order.indexOf(id)).filter(i=>i>=0);return ranks.length?Math.min(...ranks):order.length+s.sort_order;};
+    for(const s of [...doc.sections].sort((a,b)=>rank(a)-rank(b)||a.sort_order-b.sort_order))append(s.id,s.benefit_ids);
     for(const b of doc.benefits)append(b.id,[b.id]);
     return result;
   }
-  return {rewardKinds,title,reward,range,limitName,limitValue,limitAt,fields,notes,relations,groups};
+  return {rewardKinds,title,reward,range,limitName,limitValue,limitAt,limitRatio,fields,notes,relations,groups};
 });

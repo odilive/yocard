@@ -63,6 +63,18 @@ const changedStar=model.clone(find('starbucks-hyundai'));changedStar.benefits[0]
 assert(view.fields(changedStar,changedStar.benefits[0],seed.targets).some(f=>f.value.includes('60,000원')));
 assert(!view.notes(changedStar,changedStar.benefits[0]).some(t=>t.includes('30,000원')));
 assert.equal(view.limitAt(woori.limits.find(l=>l.scope==='shared'),300000),'10,000P');
+const hana=find('hana'),hanaLimit=hana.limits.find(l=>l.scope==='shared');
+assert.equal(view.limitRatio(hanaLimit,100000),'5%');
+assert.equal(view.limitRatio(hanaLimit,300000),'6.7%');
+assert.equal(view.limitRatio(hanaLimit,500000),'6%');
+assert.equal(view.limitRatio(hanaLimit,0),null);
+assert.equal(view.limitRatio(woori.limits.find(l=>l.scope==='shared'),300000),null);
+assert.equal(view.limitRatio(woori.limits.find(l=>l.scope==='shared'),300000,woori.card),'3.3%');
+assert(view.fields(hana,hana.benefits.find(b=>b.id==='hana-px'),seed.targets).some(f=>f.label==='통합한도'&&f.value==='미적용'));
+assert(view.fields(hana,hana.benefits.find(b=>b.id==='hana-starbucks'),seed.targets).some(f=>f.label==='통합한도'&&f.value.startsWith('적용')));
+assert(!view.relations(hana,hana.benefits.find(b=>b.id==='hana-cu'),seed.targets).some(t=>t.includes('T멤버십')));
+assert(!view.notes(hana,hana.benefits.find(b=>b.id==='hana-fastfood')).some(t=>t.includes('T멤버십')));
+assert.deepEqual(view.groups(hana,seed.targets).slice(0,7).map(g=>g.benefits[0].id),['hana-px','hana-shop-easy','hana-cu','hana-shopping','hana-restaurant','hana-starbucks','hana-fastfood']);
 const reordered=model.clone(happy);reordered.sections.forEach(section=>section.benefit_ids.reverse());
 assert.deepEqual(view.groups(reordered,seed.targets).map(g=>g.benefits.map(b=>b.id)),view.groups(happy,seed.targets).map(g=>g.benefits.map(b=>b.id)));
 console.log(`카탈로그 정상: 원본 ${count}행 전부 연결, 56개 규칙, 브랜드·공유한도·추가적립·단위 검증 통과`);
