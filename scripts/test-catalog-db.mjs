@@ -72,5 +72,17 @@ await db.exec('reset role');
 await rejects(()=>db.exec(seedSql),'40001');
 await db.exec('rollback');
 assert.deepEqual((await db.query('select * from public.user_settings')).rows,settingsBefore);
+// Correct only the old imported values; preserve verified edits and save revision history.
+await db.exec("update public.yocard_catalog_benefits set min_amount_state='unknown' where id='nori-mobile'; update public.yocard_catalog_benefits set min_amount_state='value', min_amount=1234 where id='nori-ticket'; update public.yocard_catalog_benefits set display_name='CGV · 8,000원', notes=notes || E'\\n기존 flat 8,000원은 현금 지급액으로 이관하지 않음.' where id='hana-cgv-snack'");
+const corrections=fs.readFileSync(path.join(root,'supabase/catalog-corrections-2026-12.sql'),'utf8');
+await db.exec(corrections);
+const fixed=(await db.query("select id,min_amount_state,min_amount,display_name,notes from public.yocard_catalog_benefits where id in ('nori-mobile','nori-ticket','hana-cgv-snack')")).rows;
+assert.equal(fixed.find(b=>b.id==='nori-mobile').min_amount_state,'none');
+assert.equal(Number(fixed.find(b=>b.id==='nori-ticket').min_amount),1234);
+assert.equal(fixed.find(b=>b.id==='hana-cgv-snack').display_name,'CGV · 팝콘 스몰세트 무료');
+assert(!fixed.find(b=>b.id==='hana-cgv-snack').notes.includes('flat 8,000원'));
+const versions=(await db.query("select id,revision from public.yocard_catalog_cards where id in ('nori','hana') order by id")).rows;
+await db.exec(corrections);
+assert.deepEqual((await db.query("select id,revision from public.yocard_catalog_cards where id in ('nori','hana') order by id")).rows,versions);
 await db.close();
 console.log('PostgreSQL 통과: 5카드 가져오기·브랜드 FK·원자 저장·수정 이력·충돌·롤백·RLS·권한 상승 차단·기존 설정 보존');

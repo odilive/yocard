@@ -10,6 +10,7 @@
     return b.targets.some(t=>t.effect==='include')?M.targetText(b,targets):b.display_name;
   }
   function reward(b){
+    if(b.id==='hana-cgv-snack'&&b.rule_type==='service')return b.display_name==='CGV · 8,000원'?'팝콘 스몰세트 무료':(b.display_name.split(/\s+·\s+/).slice(1).join(' · ')||'서비스');
     if(b.rule_type==='tiered'){
       const rates=b.rule_config.tiers.map(t=>t.rate_percent);
       const min=Math.min(...rates),max=Math.max(...rates);return min===max?`${M.number(min)}%`:`${M.number(min)}~${M.number(max)}%`;
@@ -54,7 +55,6 @@
     if(b.rule_config.group_qualification_exception)list.push({label:'실적 예외',value:'통합한도 실적 미달 구간에서도 이 혜택 제공'});
     if(b.payment_method)list.push({label:'결제 방식',value:M.paymentLabels[b.payment_method]||b.payment_method});
     if(b.channel!=='any')list.push({label:'이용 경로',value:b.channel==='online'?'온라인':'오프라인'});
-    if(b.product_scope)list.push({label:'대상 상품',value:b.product_scope});
     const exclusions=b.targets.filter(t=>t.effect==='exclude').map(t=>targets.find(x=>x.id===t.target_id)?.name||t.target_id);
     if(exclusions.length)list.push({label:'제외 대상',value:exclusions.join(' · ')});
     if(b.eligibility_rules.some(r=>r.type==='military_salary'&&r.value))list.push({label:'필요 자격',value:'군 급여이체'});
@@ -65,10 +65,12 @@
     return list;
   }
   function notes(doc,b){
-    const lines=b.notes.split(/\r?\n|\s+·\s+/).map(s=>s.trim()).filter(Boolean);
+    const lines=b.notes.replace('기존 flat 8,000원은 현금 지급액으로 이관하지 않음.','').split(/\r?\n|\s+·\s+/).map(s=>s.trim()).filter(Boolean);
+    if(b.product_scope)lines.unshift(b.id==='hana-cu'?`${b.product_scope} 행사품목에 적용`:`${b.product_scope}에 적용`);
     return [...new Set(lines.filter(line=>{
       // Suppress only exact kinds of imported prose now represented by live fields.
       if(/T\s*멤버십/i.test(line))return false;
+      if(b.id==='hana-cgv-snack'&&line==='팝콘 스몰세트 1개 무료.')return false;
       if(b.rule_type==='accumulated'&&(/^당월 이용금액 누적 .+마다 별 .+$/.test(line)||/^.+ 미만 잔여금액은 다음 달로 이월$/.test(line)))return false;
       if(/^적립 한도 없음$/.test(line)&&doc.limits.some(l=>l.state==='unlimited'&&l.benefit_ids.includes(b.id)))return false;
       if(/^기본·특별 적립률에 .+ 추가$/.test(line)&&doc.relations.some(r=>r.benefit_id===b.id&&r.kind==='add'))return false;
@@ -88,11 +90,12 @@
     const bonuses=doc.relations.filter(r=>r.related_id===b.id&&r.kind==='add').map(r=>get(r.benefit_id)).filter(Boolean);
     const seen=new Set();
     for(const bonus of bonuses){
+      if(bonus.card_id==='nori'&&bonus.payment_method==='kbpay')continue;
       const text=`${qualifier(bonus)||title(bonus,targets)} 시 ${reward(bonus)} 추가 ${rewardKinds[bonus.reward_kind]||'제공'} (각 혜택 한도 적용)`;
       if(!seen.has(text)){seen.add(text);result.push(text);}
     }
     const added=doc.relations.filter(r=>r.benefit_id===b.id&&r.kind==='add').map(r=>get(r.related_id)).filter(Boolean);
-    if(added.length)result.push(`기본·대상별 혜택에 ${reward(b)} 추가 ${rewardKinds[b.reward_kind]||'제공'}`);
+    if(added.length)result.push(b.card_id==='nori'&&b.payment_method==='kbpay'?'일상 혜택과 중복 적용 가능':`기본·대상별 혜택에 ${reward(b)} 추가 ${rewardKinds[b.reward_kind]||'제공'}`);
     for(const r of doc.relations.filter(r=>r.kind==='exclude'&&(r.benefit_id===b.id||r.related_id===b.id))){const other=get(r.benefit_id===b.id?r.related_id:r.benefit_id);if(other)result.push(`${title(other,targets)} ${reward(other)}와 중복 적용 불가`);}
     return [...new Set(result)];
   }

@@ -53,6 +53,7 @@
         const detail = catalog.details[card.id].find(d => d.id === old.id);
         const performance = valueState(old.minSpend,old.detailTags?.some(t=>t==='전월 실적 조건 없음') || !!old.allowBelowGroup);
         const minimum = valueState(old.minAmount,old.detailTags?.some(t=>t==='건당 이용 조건 없음'));
+        if (['nori-coffee','nori-mobile','nori-ticket','nori-beauty','nori-store'].includes(old.id)) minimum.state='none';
         const isStars = old.id === 'starbucks-hyundai-stars';
         const isBonus = old.id === 'woori-point-pay-info';
         if (isBonus) { performance.state='value'; performance.value=300000; minimum.state='value'; minimum.value=10000; }
@@ -73,7 +74,7 @@
           review_status:'pending',review_note:'',sort_order:index,
           targets:(isBonus?[{target_id:'*',effect:'include'}]:old.merchants.map(target_id=>({target_id,effect:'include'}))).concat((old.excludesMerchants||[]).map(target_id=>({target_id,effect:'exclude'})))
         };
-        if (old.id === 'hana-cgv-snack') { benefit.reward_kind='service'; benefit.rule_type='service'; benefit.reward_unit='ITEM'; benefit.notes = [benefit.notes,'팝콘 스몰세트 1개 무료. 기존 flat 8,000원은 현금 지급액으로 이관하지 않음.'].filter(Boolean).join('\n'); }
+        if (old.id === 'hana-cgv-snack') { benefit.reward_kind='service'; benefit.rule_type='service'; benefit.reward_unit='ITEM'; benefit.display_name='CGV · 팝콘 스몰세트 무료'; }
         if (old.id === 'hana-test')benefit.targets=['toeic','opic','teps','jpt','hsk'].map(target_id=>({target_id,effect:'include'}));
         if (old.id === 'hana-rail')benefit.targets=['rail-ktx','rail-srt','rail-itx','express-bus','intercity-bus'].map(target_id=>({target_id,effect:'include'}));
         if (old.detailTags) benefit.notes = [...new Set([benefit.notes,...old.detailTags.filter(t=>!/^전월 실적|^건당|^일 |^월 |^오프라인 월|^온라인 월/.test(t))].filter(Boolean))].join('\n');
