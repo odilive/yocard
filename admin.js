@@ -7,6 +7,7 @@
   const key='yocard-catalog-drafts-v1';
   let seed,targets=[],documents=[],saved=new Map(),histories={},selected='',tab='benefits',filter='all',query='',mode='local',client=null,editing=null,editingLimit=null,busy=false,toastTimer;
   const current=()=>documents.find(d=>d.card.id===selected);
+  const visibleBenefit=b=>b.id!=='samsung-happy-voucher';
   const dirty=doc=>JSON.stringify(doc)!==JSON.stringify(saved.get(doc.card.id));
   function notify(message,error=false){const node=$('#feedback');node.textContent=message;node.classList.toggle('error',error);node.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{node.hidden=true;},7000);}
   function options(items,value){return Object.entries(items).map(([id,label])=>`<option value="${esc(id)}" ${id===value?'selected':''}>${esc(label)}</option>`).join('');}
@@ -38,7 +39,7 @@
   function renderSidebar(){
     const cards=documents.filter(d=>matches(d));
     $('#cardCount').textContent=`${cards.length}장`;
-    $('#cards').innerHTML=cards.length?cards.map(doc=>`<button type="button" class="card-link ${doc.card.id===selected?'active':''}" data-card="${esc(doc.card.id)}" ${busy?'disabled':''} ${doc.card.id===selected?'aria-current="true"':''}><span>${esc(doc.card.name)}${dirty(doc)?' ·':''}</span><small>${esc(doc.card.issuer)} · 혜택 ${V.groups(doc,targets).length}개</small></button>`).join(''):'<p class="empty">검색 결과가 없어요.</p>';
+    $('#cards').innerHTML=cards.length?cards.map(doc=>`<button type="button" class="card-link ${doc.card.id===selected?'active':''}" data-card="${esc(doc.card.id)}" ${busy?'disabled':''} ${doc.card.id===selected?'aria-current="true"':''}><span>${esc(doc.card.name)}${dirty(doc)?' ·':''}</span><small>${esc(doc.card.issuer)} · 혜택 ${V.groups(doc,targets).filter(g=>g.benefits.some(visibleBenefit)).length}개</small></button>`).join(''):'<p class="empty">검색 결과가 없어요.</p>';
   }
   function sourceLinks(doc){
     return doc.card.sources.map(s=>sourceLink(s.url,s.kind==='official'?'공식 안내':s.url.includes('card-gorilla.com')?'카드고릴라':'참고 자료')).join('');
@@ -47,8 +48,9 @@
     $('#mainPanel').inert=busy;
     const doc=current();
     if(!doc){$('#mainPanel').innerHTML='<p class="empty">등록된 카드 초안이 없습니다. 초기 데이터 가져오기 절차를 확인해 주세요.</p>';return;}
-    const reviewed=doc.benefits.filter(b=>b.review_status==='reviewed').length;
-    $('#mainPanel').innerHTML=`<div class="card-header"><div><h2>${esc(doc.card.name)}</h2><p class="card-meta">${esc(doc.card.issuer)} · ${esc(doc.card.kind)}${doc.card.reward_medium?`(${esc(doc.card.reward_medium)})`:''}</p></div><div class="header-actions"><span class="review-progress">검수 ${reviewed} / ${doc.benefits.length}</span><button type="button" data-edit-card class="text-button">카드 정보 수정</button></div></div>
+    const visible=doc.benefits.filter(visibleBenefit);
+    const reviewed=visible.filter(b=>b.review_status==='reviewed').length;
+    $('#mainPanel').innerHTML=`<div class="card-header"><div><h2>${esc(doc.card.name)}</h2><p class="card-meta">${esc(doc.card.issuer)} · ${esc(doc.card.kind)}${doc.card.reward_medium?`(${esc(doc.card.reward_medium)})`:''}</p></div><div class="header-actions"><span class="review-progress">검수 ${reviewed} / ${visible.length}</span><button type="button" data-edit-card class="text-button">카드 정보 수정</button></div></div>
     <div class="card-toolbar"><div class="source-links" aria-label="비교할 원문 새 탭으로 열기">${sourceLinks(doc)}</div><div class="save-actions"><span class="save-state ${dirty(doc)?'dirty':''}">${dirty(doc)?'저장하지 않은 변경':'저장됨'} · v${doc.card.revision}</span><button id="saveCard" class="primary" type="button" ${busy?'disabled':''}>${busy?'저장 중…':'카드 저장'}</button></div></div>
     <nav class="tabs" aria-label="카드 관리 메뉴">${Object.entries({benefits:'혜택 정보',history:'저장 이력'}).map(([id,name])=>`<button type="button" class="${tab===id?'active':''}" data-tab="${id}" aria-pressed="${tab===id}">${name}</button>`).join('')}</nav><div id="tabContent"></div>`;
     renderTab();
@@ -58,13 +60,17 @@
     if(!limits.length)return '';
     const thresholds=[...new Set(limits.flatMap(l=>l.tiers.map(t=>t.min_spend)))].sort((a,b)=>a-b);
     if(!thresholds.length)thresholds.push(0);
-    return `<section class="shared-overview" id="sharedLimits" aria-labelledby="sharedLimitsTitle"><div class="overview-heading"><h3 id="sharedLimitsTitle">통합한도</h3><span>괄호 안은 해당 구간의 최소 실적 대비 한도${doc.card.reward_medium==='모아포인트'?' · 1P=1원 기준':''}</span></div><div class="table-scroll"><table class="shared-table"><thead><tr><th scope="col">전월 실적</th>${limits.map(l=>`<th scope="col">${esc(l.name)}<button class="text-button" type="button" data-limit="${esc(l.id)}" aria-label="${esc(l.name)} 수정">수정</button></th>`).join('')}</tr></thead><tbody>${thresholds.map(amount=>`<tr><th scope="row">${amount?M.number(amount)+'원 이상':'조건 없음'}</th>${limits.map(l=>`<td>${esc(V.limitAt(l,amount))}${V.limitRatio(l,amount,doc.card)?` <span class="limit-ratio">(약 ${esc(V.limitRatio(l,amount,doc.card))})</span>`:''}</td>`).join('')}</tr>`).join('')}</tbody></table></div><div class="shared-members">${limits.map(l=>`<details><summary>${esc(l.name)} · 적용 혜택 보기</summary>${l.parent_id?`<p class="section-note">${esc(doc.limits.find(x=>x.id===l.parent_id)?.name||l.parent_id)}도 함께 적용됩니다.</p>`:''}<ul>${l.benefit_ids.map(id=>doc.benefits.find(b=>b.id===id)).filter(Boolean).map(b=>`<li><a href="#benefit-${esc(b.id)}">${esc(V.title(b,targets))} · ${esc(V.reward(b))}</a></li>`).join('')}</ul></details>`).join('')}</div></section>`;
+    const roots=limits.filter(l=>!l.parent_id);
+    const reference=roots.length===1?roots[0]:null;
+    const ratios=reference?thresholds.map(amount=>({amount,ratio:V.limitRatio(reference,amount,doc.card)})).filter(x=>x.ratio!==null):[];
+    const maxRatio=ratios.length>1&&new Set(ratios.map(x=>x.ratio)).size>1?Math.max(...ratios.map(x=>parseFloat(x.ratio))):null;
+    return `<section class="shared-overview" id="sharedLimits" aria-labelledby="sharedLimitsTitle"><div class="overview-heading"><h3 id="sharedLimitsTitle">통합한도</h3><span>괄호 안은 해당 구간의 최소 실적 대비 한도${doc.card.reward_medium==='모아포인트'?' · 1P=1원 기준':''}</span></div><div class="table-scroll"><table class="shared-table"><thead><tr><th scope="col">전월 실적</th>${limits.map(l=>`<th scope="col">${esc(l.name)}<button class="text-button" type="button" data-limit="${esc(l.id)}" aria-label="${esc(l.name)} 수정">수정</button></th>`).join('')}</tr></thead><tbody>${thresholds.map(amount=>`<tr><th scope="row" class="${maxRatio!==null&&ratios.some(x=>x.amount===amount&&parseFloat(x.ratio)===maxRatio)?'best-ratio':''}">${amount?M.number(amount)+'원 이상':'조건 없음'}</th>${limits.map(l=>`<td>${esc(V.limitAt(l,amount))}${V.limitRatio(l,amount,doc.card)?` <span class="limit-ratio">(약 ${esc(V.limitRatio(l,amount,doc.card))})</span>`:''}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`;
   }
-  function readBenefit(doc,b,multiple){
+  function readBenefit(doc,b,multiple,viewSuffix=''){
     const details=V.fields(doc,b,targets);
     const notes=V.notes(doc,b);
     const relations=V.relations(doc,b,targets);
-    return `<article class="read-benefit${multiple?' is-variant':''}" data-benefit-row="${esc(b.id)}" id="benefit-${esc(b.id)}">
+    return `<article class="read-benefit${multiple?' is-variant':''}" data-benefit-row="${esc(b.id)}" id="benefit-${esc(b.id+viewSuffix)}">
       <div class="read-benefit-head"><div>${multiple?`<h4>${esc(b.channel!=='any'&&b.targets.some(t=>t.target_id==='*')?(b.channel==='online'?'온라인':'오프라인'):V.title(b,targets))}${b.payment_method==='autopay'?' · 자동납부':''}</h4>`:`<h3>${esc(V.title(b,targets))}</h3>`}${b.reward_kind==='service'&&V.reward(b)!=='서비스'?'':`<span class="reward-method">${esc(V.rewardKinds[b.reward_kind])}</span>`}</div><div class="benefit-actions"><strong class="benefit-reward">${esc(V.reward(b))}</strong><button class="edit-button" data-edit="${esc(b.id)}" type="button" aria-label="${esc(V.title(b,targets))} 혜택 수정">수정</button></div></div>
       <dl class="benefit-facts">${details.map(f=>`<div class="fact${f.unknown?' is-unknown':''}"><dt>${esc(f.label)}</dt><dd>${esc(f.value)}</dd></div>`).join('')}</dl>
       ${b.rule_type==='tiered'?`<div class="table-scroll"><table class="amount-table" aria-label="결제금액별 혜택"><thead><tr><th>건당 결제금액</th><th>혜택률</th><th>일 한도</th><th>월 한도</th></tr></thead><tbody>${b.rule_config.tiers.map(t=>`<tr><td>${esc(V.range(t))}</td><td>${M.number(t.rate_percent)}%</td><td>${t.daily_cap==null?'미확인':M.number(t.daily_cap)+M.units[b.reward_unit]}</td><td>${t.monthly_cap==null?'미확인':M.number(t.monthly_cap)+M.units[b.reward_unit]}</td></tr>`).join('')}</tbody></table></div>`:''}
@@ -73,14 +79,28 @@
       <div class="read-review"><span class="badge ${b.review_status}">${M.reviewLabels[b.review_status]}</span>${b.review_note?`<span>${esc(b.review_note)}</span>`:''}<button class="text-button review-button" type="button" data-review="${esc(b.id)}">${b.review_status==='reviewed'?'검수 다시 열기':'검수 완료'}</button></div>
     </article>`;
   }
+  function displayBenefit(doc,b,multiple){
+    if(b.id!=='samsung-happy-care')return readBenefit(doc,b,multiple);
+    const medical=new Set(['hospital','pharmacy','postpartum-care']);
+    const included=b.targets.filter(t=>t.effect==='include');
+    const medicalTargets=included.filter(t=>medical.has(t.target_id));
+    const educationTargets=included.filter(t=>!medical.has(t.target_id));
+    if(!medicalTargets.length||!educationTargets.length)return readBenefit(doc,b,multiple);
+    const common='병·의원·약국·산후조리원·학원은 오프라인 일반 결제만';
+    const excluded=b.targets.filter(t=>t.effect==='exclude');
+    const make=(list,isMedical)=>({ ...b,targets:[...list,...excluded],notes:b.notes
+      .replaceAll(common,isMedical?'병·의원·약국·산후조리원은 오프라인 일반 결제만':'학원은 오프라인 일반 결제만')
+      .split(/\r?\n|\s+·\s+/).map(s=>s.trim()).filter(s=>!isMedical||s!=='어린이집·유치원 정부지원금 이용금액 제외').join('\n') });
+    return `<section class="benefit-group">${readBenefit(doc,make(medicalTargets,true),false,'-medical')}</section><section class="benefit-group">${readBenefit(doc,make(educationTargets,false),false,'-education')}</section>`;
+  }
   function renderTab(){
     const doc=current();if(!doc)return;
     const root=$('#tabContent');
     if(tab==='benefits'){
-      const groups=V.groups(doc,targets).map(g=>({...g,benefits:g.benefits.filter(b=>matches(doc,b)&&(filter==='all'||b.review_status===filter))})).filter(g=>g.benefits.length);
+      const groups=V.groups(doc,targets).map(g=>({...g,benefits:g.benefits.filter(b=>visibleBenefit(b)&&matches(doc,b)&&(filter==='all'||b.review_status===filter))})).filter(g=>g.benefits.length);
       root.innerHTML=`${sharedLimits(doc)}${doc.card.note?`<section class="card-common"><h3>카드 공통 안내</h3><p>${esc(doc.card.note)}</p></section>`:''}
       <div class="list-toolbar"><div><h3>전체 혜택</h3><p>미확인은 아직 조건을 확정하지 않은 항목입니다.</p></div><select id="reviewFilter" aria-label="검수 상태 필터">${options({all:'전체 상태',...M.reviewLabels},filter)}</select></div>
-      ${groups.map(g=>`<section class="benefit-group" data-section="${esc(g.id)}">${g.benefits.length>1?`<div class="benefit-group-title"><h3>${esc([...new Set(g.benefits.map(b=>V.title(b,targets)))].join(' · '))}</h3><span>이용 조건별 안내</span></div>`:''}${g.benefits.map(b=>readBenefit(doc,b,g.benefits.length>1)).join('')}</section>`).join('')||'<p class="empty">조건에 맞는 혜택이 없어요.</p>'}`;
+      ${groups.map(g=>g.benefits.length===1&&g.benefits[0].id==='samsung-happy-care'?displayBenefit(doc,g.benefits[0],false):`<section class="benefit-group" data-section="${esc(g.id)}">${g.benefits.length>1?`<div class="benefit-group-title"><h3>${esc([...new Set(g.benefits.map(b=>V.title(b,targets)))].join(' · '))}</h3><span>이용 조건별 안내</span></div>`:''}${g.benefits.map(b=>displayBenefit(doc,b,g.benefits.length>1)).join('')}</section>`).join('')||'<p class="empty">조건에 맞는 혜택이 없어요.</p>'}`;
     }else if(tab==='history'){
       root.innerHTML='<p class="version-note">카드를 저장한 기록입니다. 검수·수정 이력을 확인할 수 있어요.</p><div id="historyItems"></div>';
       renderHistory(doc);

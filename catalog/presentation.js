@@ -54,7 +54,8 @@
     list.push({label:'통합한도',value:shared.length?`적용 (${shared.map(l=>l.name).join(' · ')})`:'미적용',sharedIds:shared.map(l=>l.id)});
     if(b.rule_config.group_qualification_exception)list.push({label:'실적 예외',value:'통합한도 실적 미달 구간에서도 이 혜택 제공'});
     if(b.payment_method)list.push({label:'결제 방식',value:M.paymentLabels[b.payment_method]||b.payment_method});
-    if(b.channel!=='any')list.push({label:'이용 경로',value:b.channel==='online'?'온라인':'오프라인'});
+    if(b.channel!=='any')list.push({label:'이용 경로',value:b.channel==='online'?'온라인':b.notes.split(/\r?\n/).includes('오프라인 일반 결제만 적용')?'오프라인 일반 결제':'오프라인'});
+    else if(b.id==='samsung-happy-mart')list.push({label:'이용 경로',value:'온·오프라인'});
     const exclusions=b.targets.filter(t=>t.effect==='exclude').map(t=>targets.find(x=>x.id===t.target_id)?.name||t.target_id);
     if(exclusions.length)list.push({label:'제외 대상',value:exclusions.join(' · ')});
     if(b.eligibility_rules.some(r=>r.type==='military_salary'&&r.value))list.push({label:'필요 자격',value:'군 급여이체'});
@@ -70,6 +71,10 @@
     return [...new Set(lines.filter(line=>{
       // Suppress only exact kinds of imported prose now represented by live fields.
       if(/T\s*멤버십/i.test(line))return false;
+      if(b.channel==='offline'&&line==='오프라인 일반 결제만 적용')return false;
+      if(b.id==='samsung-happy-fresh'&&line==='공식 앱·홈페이지 결제만 적용')return false;
+      if(b.payment_method==='autopay'&&line==='자동납부 연결 건만 적용')return false;
+      if(doc.card.id==='samsung-happiness-v2'&&doc.limits.some(l=>l.scope==='shared'&&l.benefit_ids.includes(b.id))&&/^(쇼핑 혜택|의료·교육·보육·주유|생활요금·보험) 통합 월 한도 4,000~16,000원$|^7% 할인 서비스 통합 월 한도 10,000~40,000원$/.test(line))return false;
       if(b.id==='hana-cgv-snack'&&line==='팝콘 스몰세트 1개 무료.')return false;
       if(b.rule_type==='accumulated'&&(/^당월 이용금액 누적 .+마다 별 .+$/.test(line)||/^.+ 미만 잔여금액은 다음 달로 이월$/.test(line)))return false;
       if(/^적립 한도 없음$/.test(line)&&doc.limits.some(l=>l.state==='unlimited'&&l.benefit_ids.includes(b.id)))return false;
