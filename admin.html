@@ -13,13 +13,13 @@
     <span class="workspace-title">카드 정보 관리</span>
     <button id="connect" class="quiet" type="button">관리자 로그인</button>
   </header>
-  <div class="mode-bar"><span class="mode-dot"></span><strong id="modeLabel">미리보기</strong><span id="modeDescription">로그인하면 DB에 저장된 카드 정보를 확인할 수 있어요.</span><span class="draft-only">사용자 서비스 반영 전</span></div>
+  <div class="mode-bar"><span class="mode-dot"></span><strong id="modeLabel">로그인 필요</strong><span id="modeDescription">로그인하면 DB에 저장된 카드 정보를 확인할 수 있어요.</span><span class="draft-only">사용자 서비스 반영 전</span></div>
   <main class="workspace">
     <aside class="sidebar">
       <div class="sidebar-title"><h1>카드 목록</h1><span id="cardCount"></span></div>
       <label class="search-box"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="카드명·브랜드 검색" aria-label="카드명 또는 브랜드 검색"></label>
       <nav id="cards" aria-label="검수할 카드"></nav>
-      <details class="backup-tools"><summary>백업 파일 관리</summary><div class="sidebar-footer"><button id="export" type="button">백업 내보내기 ↗</button><label class="file-button">백업 가져오기<input type="file" id="import" accept="application/json,.json"></label></div></details>
+      <details class="backup-tools"><summary>백업 파일 관리</summary><div class="sidebar-footer"><button id="export" type="button">현재 카드 정보 내보내기</button><button id="exportLocal" type="button">이전 미리보기 초안 내보내기</button></div></details>
     </aside>
     <section class="main-panel" id="mainPanel" aria-live="polite">
       <p class="loading">카드 정보를 불러오고 있어요.</p>
@@ -39,13 +39,13 @@
     <form id="metadataForm"><div class="dialog-head"><h2>카드 정보 수정</h2><button type="button" class="close" data-close="cardEditor" aria-label="닫기">×</button></div><div id="cardEditorBody" class="dialog-body"></div><div class="dialog-footer"><span>변경사항 적용 후 상단의 ‘카드 저장’을 눌러주세요.</span><button type="button" class="quiet" data-close="cardEditor">취소</button><button type="submit" class="primary">변경사항 적용</button></div></form>
   </dialog>
   <dialog id="connectionDialog" class="connection-dialog">
-    <form id="loginForm"><div class="dialog-head"><h2>관리자 로그인</h2><button class="close" type="button" data-close="connectionDialog" aria-label="닫기">×</button></div><div class="dialog-body"><p>로그인하면 DB에 저장된 카드 정보를 검수·수정할 수 있어요.</p><label>이메일<input name="email" type="email" autocomplete="username" required></label><label>비밀번호<input name="password" type="password" autocomplete="current-password" required></label><p id="loginFeedback" role="status"></p></div><div class="dialog-footer"><button type="button" id="useLocal" class="quiet">미리보기로 돌아가기</button><button type="submit" class="primary">로그인</button></div></form>
+    <form id="loginForm"><div class="dialog-head"><h2>관리자 로그인</h2><button class="close" type="button" data-close="connectionDialog" aria-label="닫기">×</button></div><div class="dialog-body"><p>로그인하면 DB에 저장된 카드 정보를 검수·수정할 수 있어요.</p><label>이메일<input name="email" type="email" autocomplete="username" required></label><label>비밀번호<input name="password" type="password" autocomplete="current-password" required></label><p id="loginFeedback" role="status"></p></div><div class="dialog-footer"><button type="button" class="quiet" data-close="connectionDialog">취소</button><button type="submit" class="primary">로그인</button></div></form>
   </dialog>
   <p id="feedback" class="toast" role="status" hidden></p>
-  <script src="./catalog/model.js"></script>
-  <script src="./catalog/presentation.js?v=20261129"></script>
+  <script src="./catalog/model.js?v=dbsource1"></script>
+  <script src="./catalog/presentation.js?v=dbsource1"></script>
   <script src="./data/supabase-config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./admin.js?v=20261129"></script>
+  <script src="./admin.js?v=dbsource1"></script>
 </body>
 </html>

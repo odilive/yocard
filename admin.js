@@ -4,33 +4,22 @@
   const V=window.YocardCatalogView;
   const $=selector=>document.querySelector(selector);
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const key='yocard-catalog-drafts-v1';
-  let seed,targets=[],documents=[],saved=new Map(),histories={},selected='',tab='benefits',filter='all',query='',mode='local',client=null,editing=null,editingLimit=null,busy=false,toastTimer;
+  let targets=[],documents=[],saved=new Map(),histories={},selected='',tab='benefits',filter='all',query='',mode='disconnected',client=null,editing=null,editingLimit=null,busy=false,toastTimer;
   const current=()=>documents.find(d=>d.card.id===selected);
-  const visibleBenefit=b=>b.id!=='samsung-happy-voucher';
+  const visibleBenefit=()=>true;
   const dirty=doc=>JSON.stringify(doc)!==JSON.stringify(saved.get(doc.card.id));
   function notify(message,error=false){const node=$('#feedback');node.textContent=message;node.classList.toggle('error',error);node.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{node.hidden=true;},7000);}
   function options(items,value){return Object.entries(items).map(([id,label])=>`<option value="${esc(id)}" ${id===value?'selected':''}>${esc(label)}</option>`).join('');}
   function input(name,label,value,type='text',extra=''){return `<label>${esc(label)}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;}
   function select(name,label,items,value){return `<label>${esc(label)}<select name="${name}">${options(items,value)}</select></label>`;}
   function stateInput(name,label,b){return `<label>${esc(label)}<span class="condition-pair"><select name="${name}_state">${options({value:'금액 지정',none:'조건 없음',unknown:'미확인'},b[`${name}_state`])}</select><input name="${name}" type="number" min="0" step="1" value="${esc(b[name]??'')}" placeholder="원" ${b[`${name}_state`]==='value'?'':'disabled'}></span></label>`;}
-  function originals(doc,b){const ids=doc.card.source_snapshot.mappings.filter(m=>m.benefit_ids.includes(b.id)).map(m=>m.legacy_id);return doc.card.source_snapshot.details.filter(d=>ids.includes(d.id));}
+  function originals(doc,b){const ids=doc.card.source_snapshot.mappings.filter(m=>m.benefit_ids.includes(b.id)).map(m=>m.legacy_id);if(b.rule_config?.source_legacy_id)ids.push(b.rule_config.source_legacy_id);return doc.card.source_snapshot.details.filter(d=>ids.includes(d.id));}
   function limitText(limit){return limit.state==='unlimited'?'한도 없음':limit.state==='unknown'?'미확인':limit.tiers.map(t=>`${t.min_spend?`전월 ${M.number(t.min_spend)}원 이상 → `:''}${M.number(t.cap)}${M.units[limit.unit]}`).join(' / ');}
   function sourceLink(url,label){try{const u=new URL(url);if(!['http:','https:'].includes(u.protocol))return '';}catch{return '';}return `<a class="link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>`;}
 
-  function loadLocal(){
-    let stored;
-    try{stored=JSON.parse(localStorage.getItem(key));}catch{}
-    const valid=stored?.schema_version===1&&Array.isArray(stored.documents)&&stored.documents.length&&stored.documents.every(d=>M.validateDocument(d,seed.targets).length===0);
-    documents=M.clone(valid?stored.documents:seed.documents);targets=M.clone(seed.targets);histories=valid?stored.histories||{}:{};
-    saved=new Map(documents.map(d=>[d.card.id,M.clone(d)]));mode='local';
-    if(!current())selected=documents[0]?.card.id||'';
-    render();
-    if(stored&&!valid)notify('저장된 초안의 형식을 확인하지 못해 표본을 열었습니다. 기존 저장값은 덮어쓰지 않았습니다.',true);
-  }
   function render(){
-    $('#modeLabel').textContent=mode==='cloud'?'DB 연결됨':'미리보기';
-    $('#modeDescription').textContent=mode==='cloud'?'저장하면 카드 DB에 반영됩니다.':'관리자 로그인 후 실제 DB의 카드 정보를 검수할 수 있어요.';
+    $('#modeLabel').textContent=mode==='cloud'?'DB 연결됨':'로그인 필요';
+    $('#modeDescription').textContent=mode==='cloud'?'저장하면 카드 DB에 반영됩니다.':'관리자 로그인 후 DB의 카드 정보를 확인할 수 있어요.';
     $('#connect').textContent=mode==='cloud'?'로그아웃':'관리자 로그인';
     $('#connect').disabled=busy;
     renderSidebar();renderMain();
@@ -47,7 +36,7 @@
   function renderMain(){
     $('#mainPanel').inert=busy;
     const doc=current();
-    if(!doc){$('#mainPanel').innerHTML='<p class="empty">등록된 카드 초안이 없습니다. 초기 데이터 가져오기 절차를 확인해 주세요.</p>';return;}
+    if(!doc){$('#mainPanel').innerHTML='<p class="empty">관리자 로그인 후 카드 정보를 확인할 수 있어요.</p>';return;}
     const visible=doc.benefits.filter(visibleBenefit);
     const reviewed=visible.filter(b=>b.review_status==='reviewed').length;
     $('#mainPanel').innerHTML=`<div class="card-header"><div><h2>${esc(doc.card.name)}</h2><p class="card-meta">${esc(doc.card.issuer)} · ${esc(doc.card.kind)}${doc.card.reward_medium?`(${esc(doc.card.reward_medium)})`:''}</p></div><div class="header-actions"><span class="review-progress">검수 ${reviewed} / ${visible.length}</span><button type="button" data-edit-card class="text-button">카드 정보 수정</button></div></div>
@@ -64,7 +53,8 @@
     const reference=roots.length===1?roots[0]:null;
     const ratios=reference?thresholds.map(amount=>({amount,ratio:V.limitRatio(reference,amount,doc.card)})).filter(x=>x.ratio!==null):[];
     const maxRatio=ratios.length>1&&new Set(ratios.map(x=>x.ratio)).size>1?Math.max(...ratios.map(x=>parseFloat(x.ratio))):null;
-    return `<section class="shared-overview" id="sharedLimits" aria-labelledby="sharedLimitsTitle"><div class="overview-heading"><h3 id="sharedLimitsTitle">통합한도</h3><span>괄호 안은 해당 구간의 최소 실적 대비 한도${doc.card.reward_medium==='모아포인트'?' · 1P=1원 기준':''}</span></div><div class="table-scroll"><table class="shared-table"><thead><tr><th scope="col">전월 실적</th>${limits.map(l=>`<th scope="col">${esc(l.name)}<button class="text-button" type="button" data-limit="${esc(l.id)}" aria-label="${esc(l.name)} 수정">수정</button></th>`).join('')}</tr></thead><tbody>${thresholds.map(amount=>`<tr><th scope="row" class="${maxRatio!==null&&ratios.some(x=>x.amount===amount&&parseFloat(x.ratio)===maxRatio)?'best-ratio':''}">${amount?M.number(amount)+'원 이상':'조건 없음'}</th>${limits.map(l=>`<td>${esc(V.limitAt(l,amount))}${V.limitRatio(l,amount,doc.card)?` <span class="limit-ratio">(약 ${esc(V.limitRatio(l,amount,doc.card))})</span>`:''}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`;
+    const conversions=[...new Set(limits.filter(l=>l.unit!=='KRW'&&l.value_krw_per_unit>0).map(l=>`1${M.units[l.unit]||l.unit}=${M.number(l.value_krw_per_unit)}원`))];
+    return `<section class="shared-overview" id="sharedLimits" aria-labelledby="sharedLimitsTitle"><div class="overview-heading"><h3 id="sharedLimitsTitle">통합한도</h3><span>괄호 안은 해당 구간의 최소 실적 대비 한도${conversions.length?' · '+esc(conversions.join(' · ')):''}</span></div><div class="table-scroll"><table class="shared-table"><thead><tr><th scope="col">전월 실적</th>${limits.map(l=>`<th scope="col">${esc(l.name)}<button class="text-button" type="button" data-limit="${esc(l.id)}" aria-label="${esc(l.name)} 수정">수정</button></th>`).join('')}</tr></thead><tbody>${thresholds.map(amount=>`<tr><th scope="row" class="${maxRatio!==null&&ratios.some(x=>x.amount===amount&&parseFloat(x.ratio)===maxRatio)?'best-ratio':''}">${amount?M.number(amount)+'원 이상':'조건 없음'}</th>${limits.map(l=>`<td>${esc(V.limitAt(l,amount))}${V.limitRatio(l,amount,doc.card)?` <span class="limit-ratio">(약 ${esc(V.limitRatio(l,amount,doc.card))})</span>`:''}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`;
   }
   function readBenefit(doc,b,multiple,viewSuffix=''){
     const details=V.fields(doc,b,targets);
@@ -79,20 +69,6 @@
       <div class="read-review"><span class="badge ${b.review_status}">${M.reviewLabels[b.review_status]}</span>${b.review_note?`<span>${esc(b.review_note)}</span>`:''}<button class="text-button review-button" type="button" data-review="${esc(b.id)}">${b.review_status==='reviewed'?'검수 다시 열기':'검수 완료'}</button></div>
     </article>`;
   }
-  function displayBenefit(doc,b,multiple){
-    if(b.id!=='samsung-happy-care')return readBenefit(doc,b,multiple);
-    const medical=new Set(['hospital','pharmacy','postpartum-care']);
-    const included=b.targets.filter(t=>t.effect==='include');
-    const medicalTargets=included.filter(t=>medical.has(t.target_id));
-    const educationTargets=included.filter(t=>!medical.has(t.target_id));
-    if(!medicalTargets.length||!educationTargets.length)return readBenefit(doc,b,multiple);
-    const common='병·의원·약국·산후조리원·학원은 오프라인 일반 결제만';
-    const excluded=b.targets.filter(t=>t.effect==='exclude');
-    const make=(list,isMedical)=>({ ...b,targets:[...list,...excluded],notes:b.notes
-      .replaceAll(common,isMedical?'병·의원·약국·산후조리원은 오프라인 일반 결제만':'학원은 오프라인 일반 결제만')
-      .split(/\r?\n|\s+·\s+/).map(s=>s.trim()).filter(s=>!isMedical||s!=='어린이집·유치원 정부지원금 이용금액 제외').join('\n') });
-    return `<section class="benefit-group">${readBenefit(doc,make(medicalTargets,true),false,'-medical')}</section><section class="benefit-group">${readBenefit(doc,make(educationTargets,false),false,'-education')}</section>`;
-  }
   function renderTab(){
     const doc=current();if(!doc)return;
     const root=$('#tabContent');
@@ -100,7 +76,7 @@
       const groups=V.groups(doc,targets).map(g=>({...g,benefits:g.benefits.filter(b=>visibleBenefit(b)&&matches(doc,b)&&(filter==='all'||b.review_status===filter))})).filter(g=>g.benefits.length);
       root.innerHTML=`${sharedLimits(doc)}${doc.card.note?`<section class="card-common"><h3>카드 공통 안내</h3><p>${esc(doc.card.note)}</p></section>`:''}
       <div class="list-toolbar"><div><h3>전체 혜택</h3><p>미확인은 아직 조건을 확정하지 않은 항목입니다.</p></div><select id="reviewFilter" aria-label="검수 상태 필터">${options({all:'전체 상태',...M.reviewLabels},filter)}</select></div>
-      ${groups.map(g=>g.benefits.length===1&&g.benefits[0].id==='samsung-happy-care'?displayBenefit(doc,g.benefits[0],false):`<section class="benefit-group" data-section="${esc(g.id)}">${g.benefits.length>1?`<div class="benefit-group-title"><h3>${esc([...new Set(g.benefits.map(b=>V.title(b,targets)))].join(' · '))}</h3><span>이용 조건별 안내</span></div>`:''}${g.benefits.map(b=>displayBenefit(doc,b,g.benefits.length>1)).join('')}</section>`).join('')||'<p class="empty">조건에 맞는 혜택이 없어요.</p>'}`;
+      ${groups.map(g=>`<section class="benefit-group" data-section="${esc(g.id)}">${g.benefits.length>1?`<div class="benefit-group-title"><h3>${esc([...new Set(g.benefits.map(b=>V.title(b,targets)))].join(' · '))}</h3><span>이용 조건별 안내</span></div>`:''}${g.benefits.map(b=>readBenefit(doc,b,g.benefits.length>1)).join('')}</section>`).join('')||'<p class="empty">조건에 맞는 혜택이 없어요.</p>'}`;
     }else if(tab==='history'){
       root.innerHTML='<p class="version-note">카드를 저장한 기록입니다. 검수·수정 이력을 확인할 수 있어요.</p><div id="historyItems"></div>';
       renderHistory(doc);
@@ -135,8 +111,8 @@
     const b=editing;
     $('#editorTitle').textContent=V.title(b,targets);
     $('#editorBody').innerHTML=`<section class="editor-section"><h3>적용 대상</h3><div id="targetChips" class="target-chips"></div><div class="target-search"><input id="targetQuery" type="search" placeholder="브랜드·업종을 검색하세요" aria-label="적용 대상 검색"><select id="targetEffect" aria-label="포함 또는 제외"><option value="include">적용 대상</option><option value="exclude">제외 대상</option></select><button id="findTarget" type="button">검색</button></div><div id="targetOptions" class="target-options"></div><p class="section-note">브랜드는 각각 연결됩니다. 업종 전체·전체 가맹점은 별도 범위입니다.</p></section>
-    <section class="editor-section"><h3>지급 방식과 계산</h3><div class="field-grid">${select('reward_kind','지급 방식',{discount:'할인',cashback:'캐시백',point:'적립',service:'서비스'},b.reward_kind)}${select('reward_unit','지급 단위',{KRW:'원',POINT:'포인트',STAR:'스타벅스 별',ITEM:'상품·서비스 수량'},b.reward_unit)}${select('rule_type','계산 방식',M.ruleTypes,b.rule_type)}</div><div id="ruleFields" style="margin-top:16px"></div></section>
-    <section class="editor-section"><h3>적용 조건</h3><div class="field-grid">${stateInput('min_spend','전월 실적',b)}${stateInput('min_amount','건당 최소 결제금액',b)}${select('channel','결제 채널',{any:'온·오프라인 구분 없음',online:'온라인',offline:'오프라인'},b.channel)}${select('payment_method','필요 결제수단',{'':'지정 없음',...M.paymentLabels},b.payment_method)}${input('product_scope','대상 상품·메뉴',b.product_scope)}</div>${b.eligibility_rules.some(x=>x.type==='military_salary')?'<p class="section-note">군 급여이체 자격이 필요한 혜택입니다.</p>':''}<label style="margin-top:16px">세부 조건·설명<textarea name="notes">${esc(b.notes)}</textarea></label></section>
+    <section class="editor-section"><h3>지급 방식과 계산</h3><div class="field-grid">${select('reward_kind','지급 방식',{discount:'할인',cashback:'캐시백',point:'적립',service:'서비스'},b.reward_kind)}${select('reward_unit','지급 단위',{KRW:'원',POINT:'포인트',STAR:'스타벅스 별',ITEM:'상품·서비스 수량'},b.reward_unit)}${select('rule_type','계산 방식',M.ruleTypes,b.rule_type)}${input('service_text','서비스 혜택 내용',b.rule_config.service_text||'')}</div><div id="ruleFields" style="margin-top:16px"></div></section>
+    <section class="editor-section"><h3>적용 조건</h3><div class="field-grid">${stateInput('min_spend','전월 실적',b)}${stateInput('min_amount','건당 최소 결제금액',b)}${select('channel','결제 채널',{any:'온·오프라인 구분 없음',online:'온라인',offline:'오프라인'},b.channel)}${input('channel_label','이용 경로 표시',b.rule_config.channel_label||'')}${select('payment_method','필요 결제수단',{'':'지정 없음',...M.paymentLabels},b.payment_method)}${input('payment_label','결제수단 표시',b.rule_config.payment_label||'')}${input('product_scope','대상 상품·메뉴',b.product_scope)}${input('relation_summary_text','다른 혜택과의 관계 요약',b.rule_config.relation_summary_text||'')}</div>${b.eligibility_rules.some(x=>x.type==='military_salary')?'<p class="section-note">군 급여이체 자격이 필요한 혜택입니다.</p>':''}<label style="margin-top:16px">세부 조건·설명<textarea name="notes">${esc(b.notes)}</textarea></label></section>
     <section class="editor-section"><details class="advanced-settings"><summary>적용되는 한도 변경</summary><p class="section-note">한도 수치를 수정하려면 먼저 이 창의 변경사항을 적용한 뒤 해당 한도를 열어주세요.</p><div class="check-list">${current().limits.map(l=>`<div class="edit-limit-row"><label><input type="checkbox" name="limit_id" value="${esc(l.id)}" ${l.benefit_ids.includes(b.id)?'checked':''}>${l.scope==='shared'?'통합':'개별'} · ${esc(l.name)} · ${esc(limitText(l))}</label><button type="button" class="text-button" data-editor-limit="${esc(l.id)}">한도 수정</button></div>`).join('')||'<p class="section-note">명시된 한도가 없습니다.</p>'}</div></details></section>
     <section class="editor-section"><h3>기존 정리와 비교</h3>${originals(current(),b).map(o=>`<div class="original"><strong>${esc(o.title)}</strong><ul>${o.tags.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></div>`).join('')}</section>
     <section class="editor-section"><h3>검수</h3><div class="field-grid">${select('review_status','검수 상태',M.reviewLabels,b.review_status)}</div><label style="margin-top:14px">검수 메모<textarea name="review_note" placeholder="확인한 내용이나 다시 볼 조건을 기록하세요">${esc(b.review_note)}</textarea></label></section>`;
@@ -156,6 +132,7 @@
     event.preventDefault();readRuleFields();
     const form=event.currentTarget;const updated=M.clone(editing);
     for(const name of ['reward_kind','reward_unit','channel','payment_method','product_scope','notes','review_status','review_note'])updated[name]=form.elements.namedItem(name).value;
+    for(const name of ['service_text','channel_label','payment_label','relation_summary_text']){const value=form.elements.namedItem(name).value.trim();if(value)updated.rule_config[name]=value;else delete updated.rule_config[name];}
     for(const name of ['min_spend','min_amount']){updated[`${name}_state`]=form.elements.namedItem(`${name}_state`).value;updated[name]=updated[`${name}_state`]==='value'?numeric(form,name):null;}
     if(updated.rule_type!=='percent')updated.rate_percent=null;
     if(!['fixed','accumulated'].includes(updated.rule_type))updated.reward_amount=null;
@@ -163,6 +140,8 @@
     if(updated.rule_type!=='tiered')delete updated.rule_config.tiers;
     const draft=M.clone(current());
     const index=draft.benefits.findIndex(b=>b.id===updated.id);const old=draft.benefits[index];
+    if(old.channel!==updated.channel&&old.rule_config.channel_label===updated.rule_config.channel_label)delete updated.rule_config.channel_label;
+    if(old.payment_method!==updated.payment_method&&old.rule_config.payment_label===updated.rule_config.payment_label)delete updated.rule_config.payment_label;
     const substantive=M.changes({...old,review_status:null,review_note:null},{...updated,review_status:null,review_note:null}).length;
     if(substantive&&old.review_status==='reviewed'&&updated.review_status==='reviewed')updated.review_status='pending';
     draft.benefits[index]=updated;
@@ -174,7 +153,7 @@
   }
   function openLimit(id){
     editingLimit=M.clone(current().limits.find(l=>l.id===id));const l=editingLimit;
-    $('#limitEditorBody').innerHTML=`<div class="field-grid">${input('name','한도 이름',l.name,'text','required')}${select('state','한도 상태',{value:'금액·횟수 지정',unlimited:'한도 없음',unknown:'미확인'},l.state)}${select('period','기간',M.periodLabels,l.period)}${select('metric','제한하는 값',M.metricLabels,l.metric)}${select('unit','한도 단위',{KRW:'원',POINT:'포인트',STAR:'별',ITEM:'상품 수량',COUNT:'회'},l.unit)}${select('parent_id','상위 공유 한도',{'':'없음',...Object.fromEntries(current().limits.filter(x=>x.id!==l.id&&x.scope==='shared').map(x=>[x.id,x.name]))},l.parent_id||'')}</div><section><h3>실적별 한도</h3><p class="section-note">실적 구간은 작은 금액부터 입력합니다. 한도 수치는 위에서 선택한 단위를 사용합니다.</p><div id="limitTiers" class="limit-tiers"></div><button type="button" id="addLimitTier">+ 실적 구간</button></section><section><h3>함께 사용하는 혜택</h3><div class="check-list">${current().benefits.map(b=>`<label><input name="benefit_id" type="checkbox" value="${esc(b.id)}" ${l.benefit_ids.includes(b.id)?'checked':''}>${esc(M.targetText(b,targets))} · ${esc(M.rewardText(b))}</label>`).join('')}</div></section>`;
+    $('#limitEditorBody').innerHTML=`<div class="field-grid">${input('name','한도 이름',l.name,'text','required')}${select('state','한도 상태',{value:'금액·횟수 지정',unlimited:'한도 없음',unknown:'미확인'},l.state)}${select('period','기간',M.periodLabels,l.period)}${select('metric','제한하는 값',M.metricLabels,l.metric)}${select('unit','한도 단위',{KRW:'원',POINT:'포인트',STAR:'별',ITEM:'상품 수량',COUNT:'회'},l.unit)}${input('value_krw_per_unit','1단위의 원화 가치 (확인된 경우)',l.value_krw_per_unit??'','number','min="0.00001" step="any" placeholder="미확인"')}${select('parent_id','상위 공유 한도',{'':'없음',...Object.fromEntries(current().limits.filter(x=>x.id!==l.id&&x.scope==='shared').map(x=>[x.id,x.name]))},l.parent_id||'')}</div><section><h3>실적별 한도</h3><p class="section-note">실적 구간은 작은 금액부터 입력합니다. 한도 수치는 위에서 선택한 단위를 사용합니다.</p><div id="limitTiers" class="limit-tiers"></div><button type="button" id="addLimitTier">+ 실적 구간</button></section><section><h3>함께 사용하는 혜택</h3><div class="check-list">${current().benefits.map(b=>`<label><input name="benefit_id" type="checkbox" value="${esc(b.id)}" ${l.benefit_ids.includes(b.id)?'checked':''}>${esc(M.targetText(b,targets))} · ${esc(M.rewardText(b))}</label>`).join('')}</div></section>`;
     const parentLabel=$('#limitForm [name="parent_id"]').closest('label');
     parentLabel.firstChild.textContent='함께 적용되는 통합한도';
     $('#limitEditor .dialog-head h2').textContent=l.scope==='shared'?'통합한도 수정':V.limitName(l)+' 수정';
@@ -192,6 +171,7 @@
     event.preventDefault();const form=event.currentTarget;const l=M.clone(editingLimit);
     for(const name of ['name','state','period','metric'])l[name]=form.elements.namedItem(name).value;
     l.parent_id=form.elements.namedItem('parent_id').value||null;l.unit=l.metric==='count'?'COUNT':l.metric==='spend'?'KRW':form.elements.namedItem('unit').value;l.tiers=readLimitTiers();
+    l.value_krw_per_unit=numeric(form,'value_krw_per_unit');
     l.benefit_ids=[...form.querySelectorAll('[name="benefit_id"]:checked')].map(x=>x.value);
     const doc=M.clone(current());doc.limits[doc.limits.findIndex(x=>x.id===l.id)]=l;
     const errors=M.validateDocument(doc,targets);if(errors.length){notify(errors[0],true);return;}
@@ -208,18 +188,12 @@
         const {data,error}=await client.rpc('yocard_catalog_save',{p_document:doc,p_expected_revision:saved.get(doc.card.id).card.revision});
         if(error){if(error.code==='40001')throw new Error('다른 창에서 먼저 수정한 카드입니다. 내보내기로 초안을 보관한 뒤 DB에 다시 연결해 주세요.');throw new Error(error.message);}
         documents[documents.findIndex(d=>d.card.id===doc.card.id)]=data;saved.set(doc.card.id,M.clone(data));
-      }else{
-        const count=M.changes(saved.get(doc.card.id),doc).length;
-        doc.card.revision++;
-        const nextDocs=documents.map(d=>d.card.id===doc.card.id?doc:M.clone(saved.get(d.card.id)));
-        const nextHistory=M.clone(histories);nextHistory[doc.card.id]=[{revision:doc.card.revision,saved_at:new Date().toISOString(),change_count:count},...(nextHistory[doc.card.id]||[])].slice(0,20);
-        localStorage.setItem(key,JSON.stringify({schema_version:1,documents:nextDocs,histories:nextHistory}));
-        histories=nextHistory;documents[documents.findIndex(d=>d.card.id===doc.card.id)]=doc;saved.set(doc.card.id,M.clone(doc));
-      }
-      notify(mode==='cloud'?'Supabase에 카드 초안을 저장했습니다.':'이 브라우저에 카드 초안을 저장했습니다.');
+      }else throw new Error('관리자 로그인이 필요합니다.');
+      notify('Supabase에 카드 정보를 저장했습니다.');
     }catch(error){notify(`저장하지 못했습니다. ${error.message}`,true);}finally{busy=false;render();}
   }
-  function exportDraft(){const blob=new Blob([JSON.stringify({schema_version:1,targets,documents},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`yocard-catalog-draft-${new Date().toISOString().slice(0,10)}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+  function downloadBackup(data,name){const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+  function exportDraft(){if(mode!=='cloud'){notify('로그인 후 카드 정보를 내보낼 수 있어요.',true);return;}downloadBackup({schema_version:1,targets,documents},'yocard-catalog-backup.json');}
   async function readAll(table,columns,order){
     const rows=[];for(let offset=0;;offset+=500){const {data,error}=await client.from(table).select(columns).order(order).range(offset,offset+499);if(error)throw error;rows.push(...data);if(data.length<500)return rows;}
   }
@@ -236,14 +210,12 @@
   $('#loginForm').addEventListener('submit',async event=>{
     event.preventDefault();const form=event.currentTarget;const button=form.querySelector('[type="submit"]');$('#loginFeedback').textContent='';
     if(!client){$('#loginFeedback').textContent='연결 모듈을 불러오지 못했습니다. 네트워크를 확인해 주세요.';return;}
-    if(documents.some(d=>dirty(d))&&!confirm('저장하지 않은 로컬 변경이 있습니다. 먼저 내보내기로 보관하는 것을 권장합니다. DB 데이터로 전환할까요?'))return;
     button.disabled=true;
     try{const {error}=await client.auth.signInWithPassword({email:form.elements.email.value.trim(),password:form.elements.password.value});form.elements.password.value='';if(error)throw new Error('이메일 또는 비밀번호를 확인해 주세요.');await connectCloud();notify('관리자 카드 DB에 연결했습니다.');}
     catch(error){$('#loginFeedback').textContent=error.message;}finally{button.disabled=false;}
   });
-  async function useLocal(){if(busy)return;if(documents.some(d=>dirty(d))&&!confirm('저장하지 않은 변경이 있습니다. 로컬 초안으로 전환할까요?'))return;if(client)await client.auth.signOut();$('#connectionDialog').close();loadLocal();}
-  $('#useLocal').addEventListener('click',useLocal);
-  $('#connect').addEventListener('click',()=>{if(mode==='cloud')useLocal();else $('#connectionDialog').showModal();});
+  async function logout(){if(busy)return;if(documents.some(d=>dirty(d))&&!confirm('저장하지 않은 변경이 있습니다. 로그아웃할까요?'))return;if(client)await client.auth.signOut();documents=[];targets=[];saved.clear();histories={};selected='';mode='disconnected';render();}
+  $('#connect').addEventListener('click',()=>{if(mode==='cloud')logout();else $('#connectionDialog').showModal();});
   $('#search').addEventListener('input',event=>{query=event.target.value.trim().toLowerCase();renderSidebar();if(tab==='benefits')renderTab();});
   $('#cards').addEventListener('click',event=>{const button=event.target.closest('[data-card]');if(button){selected=button.dataset.card;render();}});
   $('#mainPanel').addEventListener('click',event=>{
@@ -286,21 +258,10 @@
   document.addEventListener('click',event=>{const close=event.target.closest('[data-close]');if(close)document.getElementById(close.dataset.close).close();});
   for(const dialog of document.querySelectorAll('dialog'))dialog.addEventListener('click',event=>{if(event.target===dialog){const r=dialog.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)dialog.close();}});
   $('#export').addEventListener('click',exportDraft);
-  $('#import').addEventListener('change',async event=>{
-    try{
-      const file=event.target.files[0];if(!file)return;if(busy)throw new Error('카드 저장이 끝난 뒤 가져와 주세요.');if(file.size>5*1024*1024)throw new Error('5MB 이하의 초안 파일을 선택해 주세요.');
-      const data=JSON.parse(await file.text());if(data.schema_version!==1||!Array.isArray(data.documents)||!data.documents.length)throw new Error('초안 파일 형식이 맞지 않습니다.');
-      for(const doc of data.documents){const errors=M.validateDocument(doc,seed.targets);if(errors.length)throw new Error(errors[0]);}
-      if(new Set(data.documents.map(d=>d.card.id)).size!==data.documents.length)throw new Error('중복 카드가 있습니다.');
-      if(!confirm('가져온 파일을 로컬 검수 초안으로 엽니다. 현재 변경사항을 먼저 내보냈나요?'))return;
-      localStorage.setItem(key,JSON.stringify({schema_version:1,documents:data.documents,histories:{}}));
-      if(client)await client.auth.signOut();mode='local';targets=M.clone(seed.targets);documents=M.clone(data.documents);saved=new Map(documents.map(d=>[d.card.id,M.clone(d)]));histories={};selected=documents[0].card.id;render();notify('가져온 초안을 이 브라우저에 저장했습니다.');
-    }catch(error){notify(`가져오지 못했습니다. ${error.message}`,true);}finally{event.target.value='';}
-  });
+  $('#exportLocal').addEventListener('click',()=>{try{const value=localStorage.getItem('yocard-catalog-drafts-v1');if(!value){notify('이 브라우저에 이전 미리보기 초안이 없어요.');return;}downloadBackup(JSON.parse(value),'yocard-previous-preview.json');}catch{notify('이전 초안을 읽지 못했어요.',true);}});
   window.addEventListener('beforeunload',event=>{if(documents.some(d=>dirty(d))){event.preventDefault();event.returnValue='';}});
   try{
-    const response=await fetch('./catalog/pilot.json');if(!response.ok)throw new Error('표본 파일을 읽지 못했습니다.');seed=await response.json();
-    selected=new URLSearchParams(location.search).get('card')||seed.documents[0].card.id;loadLocal();
+    selected=new URLSearchParams(location.search).get('card')||'';render();
     const config=window.YOCARD_SUPABASE;
     if(config?.url&&config?.publishableKey&&window.supabase){client=window.supabase.createClient(config.url,config.publishableKey,{auth:{storageKey:'yocard-catalog-admin-auth',persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});}
   }catch(error){$('#mainPanel').innerHTML=`<p class="empty">${esc(error.message)} 로컬 서버에서 관리자 페이지를 열어 주세요.</p>`;}

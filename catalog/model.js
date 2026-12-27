@@ -11,7 +11,7 @@
   const metricLabels = { reward:'혜택 금액', spend:'이용금액', count:'이용 횟수' };
   const periodLabels = { transaction:'건당', day:'일', month:'월', half_year:'반기', year:'연' };
   const units = { KRW:'원', POINT:'P', STAR:'개', ITEM:'개', COUNT:'회' };
-  const paymentLabels = { kbpay:'KB Pay', autopay:'자동납부', 'woori-point-pay':'네이버페이·카카오페이·PAYCO·SSGPAY' };
+  const paymentLabels = { kbpay:'KB Pay', autopay:'자동납부', 'woori-point-pay':'간편결제' };
   const clone = value => JSON.parse(JSON.stringify(value));
   const number = value => new Intl.NumberFormat('ko-KR',{maximumFractionDigits:5}).format(value);
   const nonNegative = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -150,6 +150,7 @@
       assert(l.card_id===doc.card.id && Object.hasOwn(periodLabels,l.period) && Object.hasOwn(metricLabels,l.metric),`${l.id}: 한도 종류 오류`);
       assert(['shared','benefit'].includes(l.scope)&&['value','unlimited','unknown'].includes(l.state),`${l.id}: 한도 상태 오류`);
       assert(l.metric==='count'?l.unit==='COUNT':l.metric==='spend'?l.unit==='KRW':['KRW','POINT','STAR','ITEM'].includes(l.unit),`${l.id}: 한도 단위 오류`);
+      assert(l.value_krw_per_unit==null||(nonNegative(l.value_krw_per_unit)&&l.value_krw_per_unit>0),`${l.id}: 원화 환산값 오류`);
       if(l.metric==='reward')assert(l.benefit_ids.every(id=>doc.benefits.find(b=>b.id===id)?.reward_unit===l.unit),`${l.id}: 연결된 혜택과 한도 단위가 다릅니다.`);
       assert(Array.isArray(l.tiers) && (l.state!=='value'||l.tiers.length>0),`${l.id}: 한도 구간 오류`);
       for(const [i,t] of (l.tiers||[]).entries()) assert(nonNegative(t.min_spend)&&nonNegative(t.cap)&&(l.metric!=='count'||Number.isInteger(t.cap))&&(i===0||t.min_spend>l.tiers[i-1].min_spend),`${l.id}: 한도 구간 순서·금액·횟수 오류`);

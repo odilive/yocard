@@ -91,6 +91,7 @@ create table if not exists public.yocard_catalog_limits (
   period text not null check (period in ('transaction','day','month','half_year','year')),
   metric text not null check (metric in ('reward','spend','count')),
   unit text not null,
+  value_krw_per_unit numeric check (value_krw_per_unit is null or value_krw_per_unit>0),
   state text not null check (state in ('value','unlimited','unknown')),
   tiers jsonb not null check (jsonb_typeof(tiers)='array' and (state<>'value' or jsonb_array_length(tiers)>0)),
   parent_id text,
