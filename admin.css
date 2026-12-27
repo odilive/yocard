@@ -71,6 +71,18 @@
 .backup-tools { margin-top:30px; border-top:1px solid var(--line); padding-top:15px; color:#7a8b81; font-size:.75rem; }
 .backup-tools summary,.advanced-settings summary { cursor:pointer; font-weight:650; }
 .backup-tools .sidebar-footer { margin:5px 0 0; padding:0; border:0; }
+.issuer-group { min-width:0; padding-bottom:6px; }
+.issuer-group + .issuer-group { border-top:1px solid var(--line); padding-top:9px; }
+.issuer-group h2 { margin:0 12px 4px; color:var(--muted); font-size:.78rem; line-height:1.5; }
+.issuer-cards { display:grid; gap:2px; }
+
+@media(max-width:600px) {
+  #cards { gap:13px; padding:4px; }
+  .issuer-group { flex:0 0 auto; padding-bottom:0; }
+  .issuer-group + .issuer-group { border-top:0; border-left:1px solid var(--line); padding:0 0 0 13px; }
+  .issuer-group h2 { margin:0 8px 4px; }
+  .issuer-cards { display:flex; gap:5px; }
+}
 .advanced-settings { color:#627c6c; font-size:.82rem; }
 .editor-source-links { margin-bottom:0; }
 @media(max-width:1000px) {

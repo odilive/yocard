@@ -7,6 +7,12 @@
   let targets=[],documents=[],saved=new Map(),histories={},selected='',tab='benefits',filter='all',query='',mode='disconnected',client=null,editing=null,editingLimit=null,busy=false,toastTimer;
   const current=()=>documents.find(d=>d.card.id===selected);
   const visibleBenefit=()=>true;
+  const cardCollator=new Intl.Collator('ko',{numeric:true,sensitivity:'base'});
+  function compareCards(a,b){
+    return cardCollator.compare(a.card.issuer,b.card.issuer)||
+      cardCollator.compare(a.card.name,b.card.name)||
+      cardCollator.compare(a.card.id,b.card.id);
+  }
   const dirty=doc=>JSON.stringify(doc)!==JSON.stringify(saved.get(doc.card.id));
   function notify(message,error=false){const node=$('#feedback');node.textContent=message;node.classList.toggle('error',error);node.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{node.hidden=true;},7000);}
   function options(items,value){return Object.entries(items).map(([id,label])=>`<option value="${esc(id)}" ${id===value?'selected':''}>${esc(label)}</option>`).join('');}
@@ -26,9 +32,25 @@
   }
   function matches(doc,b){return !query||[doc.card.name,doc.card.issuer,b?.display_name||'',b?M.targetText(b,targets):'',...(b?[]:doc.benefits.map(x=>M.targetText(x,targets)))].join(' ').toLowerCase().includes(query);}
   function renderSidebar(){
-    const cards=documents.filter(d=>matches(d));
+    const cards=documents.filter(d=>matches(d)).sort(compareCards);
     $('#cardCount').textContent=`${cards.length}장`;
-    $('#cards').innerHTML=cards.length?cards.map(doc=>`<button type="button" class="card-link ${doc.card.id===selected?'active':''}" data-card="${esc(doc.card.id)}" ${busy?'disabled':''} ${doc.card.id===selected?'aria-current="true"':''}><span>${esc(doc.card.name)}${dirty(doc)?' ·':''}</span><small>${esc(doc.card.issuer)} · 혜택 ${V.groups(doc,targets).filter(g=>g.benefits.some(visibleBenefit)).length}개</small></button>`).join(''):'<p class="empty">검색 결과가 없어요.</p>';
+    const issuerGroups=new Map();
+    for(const doc of cards){
+      const issuer=doc.card.issuer;
+      if(!issuerGroups.has(issuer))issuerGroups.set(issuer,[]);
+      issuerGroups.get(issuer).push(doc);
+    }
+    $('#cards').innerHTML=cards.length?[...issuerGroups].map(([issuer,group])=>`
+      <section class="issuer-group">
+        <h2>${esc(issuer)}</h2>
+        <div class="issuer-cards">${group.map(doc=>{
+          const selectedCard=doc.card.id===selected;
+          const count=V.groups(doc,targets).filter(g=>g.benefits.some(visibleBenefit)).length;
+          return `<button type="button" class="card-link${selectedCard?' active':''}" data-card="${esc(doc.card.id)}" ${busy?'disabled':''} ${selectedCard?'aria-current="true"':''}>
+            <span>${esc(doc.card.name)}${dirty(doc)?' ·':''}</span><small>혜택 ${count}개</small>
+          </button>`;
+        }).join('')}</div>
+      </section>`).join(''):'<p class="empty">검색 결과가 없어요.</p>';
   }
   function sourceLinks(doc){
     return doc.card.sources.map(s=>sourceLink(s.url,s.label||(s.kind==='official'?'공식 안내':s.url.includes('card-gorilla.com')?'카드고릴라':'참고 자료'))).join('');
@@ -211,7 +233,7 @@
     if(!rows.length)throw new Error('카드 DB가 비어 있습니다. 초기 데이터 SQL을 먼저 실행해 주세요.');
     const remote=await Promise.all(rows.map(async row=>{const {data,error}=await client.rpc('yocard_catalog_card',{p_card_id:row.id});if(error)throw error;return data;}));
     for(const doc of remote){const errors=M.validateDocument(doc,remoteTargets);if(errors.length)throw new Error(errors[0]);}
-    documents=remote;targets=remoteTargets;saved=new Map(documents.map(d=>[d.card.id,M.clone(d)]));mode='cloud';histories={};if(!current())selected=documents[0].card.id;render();$('#connectionDialog').close();
+    documents=remote.sort(compareCards);targets=remoteTargets;saved=new Map(documents.map(d=>[d.card.id,M.clone(d)]));mode='cloud';histories={};if(!current())selected=documents[0].card.id;render();$('#connectionDialog').close();
   }
   $('#loginForm').addEventListener('submit',async event=>{
     event.preventDefault();const form=event.currentTarget;const button=form.querySelector('[type="submit"]');$('#loginFeedback').textContent='';
