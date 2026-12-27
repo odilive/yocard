@@ -31,7 +31,7 @@
     $('#cards').innerHTML=cards.length?cards.map(doc=>`<button type="button" class="card-link ${doc.card.id===selected?'active':''}" data-card="${esc(doc.card.id)}" ${busy?'disabled':''} ${doc.card.id===selected?'aria-current="true"':''}><span>${esc(doc.card.name)}${dirty(doc)?' ·':''}</span><small>${esc(doc.card.issuer)} · 혜택 ${V.groups(doc,targets).filter(g=>g.benefits.some(visibleBenefit)).length}개</small></button>`).join(''):'<p class="empty">검색 결과가 없어요.</p>';
   }
   function sourceLinks(doc){
-    return doc.card.sources.map(s=>sourceLink(s.url,s.kind==='official'?'공식 안내':s.url.includes('card-gorilla.com')?'카드고릴라':'참고 자료')).join('');
+    return doc.card.sources.map(s=>sourceLink(s.url,s.label||(s.kind==='official'?'공식 안내':s.url.includes('card-gorilla.com')?'카드고릴라':'참고 자료'))).join('');
   }
   function renderMain(){
     $('#mainPanel').inert=busy;
@@ -117,6 +117,7 @@
     <section class="editor-section"><h3>기존 정리와 비교</h3>${originals(current(),b).map(o=>`<div class="original"><strong>${esc(o.title)}</strong><ul>${o.tags.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></div>`).join('')}</section>
     <section class="editor-section"><h3>검수</h3><div class="field-grid">${select('review_status','검수 상태',M.reviewLabels,b.review_status)}</div><label style="margin-top:14px">검수 메모<textarea name="review_note" placeholder="확인한 내용이나 다시 볼 조건을 기록하세요">${esc(b.review_note)}</textarea></label></section>`;
     $('#editorBody').insertAdjacentHTML('afterbegin',`<div class="source-links editor-source-links">${sourceLinks(current())}</div>`);
+    $('#ruleFields').insertAdjacentHTML('beforebegin',`<details class="advanced-settings"${b.rule_config.valid_from||b.rule_config.valid_through||b.rule_config.weekend_rate_percent!=null?' open':''}><summary>혜택 제목과 적용 기간</summary><div class="field-grid">${input('title_text','표시 제목 (비우면 적용 대상 표시)',b.rule_config.title_text||'')}${input('valid_from','적용 시작일',b.rule_config.valid_from||'','date')}${input('valid_through','적용 종료일',b.rule_config.valid_through||'','date')}${input('weekend_rate_percent','주말 혜택률 (%)',b.rule_config.weekend_rate_percent??'','number','min="0" max="100" step="0.00001"')}${select('weekend_includes_holidays','공휴일에도 주말 혜택률 적용',{no:'미적용',yes:'적용'},b.rule_config.weekend_includes_holidays?'yes':'no')}</div></details>`);
     renderTargets();ruleFields();$('#editor').showModal();
   }
   function numeric(form,name){const text=form.elements.namedItem(name)?.value;return text===''||text==null?null:Number(text);}
@@ -132,7 +133,12 @@
     event.preventDefault();readRuleFields();
     const form=event.currentTarget;const updated=M.clone(editing);
     for(const name of ['reward_kind','reward_unit','channel','payment_method','product_scope','notes','review_status','review_note'])updated[name]=form.elements.namedItem(name).value;
-    for(const name of ['service_text','channel_label','payment_label','relation_summary_text']){const value=form.elements.namedItem(name).value.trim();if(value)updated.rule_config[name]=value;else delete updated.rule_config[name];}
+    for(const name of ['service_text','channel_label','payment_label','relation_summary_text','title_text','valid_from','valid_through']){const value=form.elements.namedItem(name).value.trim();if(value)updated.rule_config[name]=value;else delete updated.rule_config[name];}
+    const weekendRate=numeric(form,'weekend_rate_percent');
+    if(updated.rule_type==='percent'&&weekendRate!=null)updated.rule_config.weekend_rate_percent=weekendRate;
+    else delete updated.rule_config.weekend_rate_percent;
+    if(updated.rule_config.weekend_rate_percent!=null&&form.elements.namedItem('weekend_includes_holidays').value==='yes')updated.rule_config.weekend_includes_holidays=true;
+    else delete updated.rule_config.weekend_includes_holidays;
     for(const name of ['min_spend','min_amount']){updated[`${name}_state`]=form.elements.namedItem(`${name}_state`).value;updated[name]=updated[`${name}_state`]==='value'?numeric(form,name):null;}
     if(updated.rule_type!=='percent')updated.rate_percent=null;
     if(!['fixed','accumulated'].includes(updated.rule_type))updated.reward_amount=null;

@@ -11,13 +11,13 @@
   const metricLabels = { reward:'혜택 금액', spend:'이용금액', count:'이용 횟수' };
   const periodLabels = { transaction:'건당', day:'일', month:'월', half_year:'반기', year:'연' };
   const units = { KRW:'원', POINT:'P', STAR:'개', ITEM:'개', COUNT:'회' };
-  const paymentLabels = { kbpay:'KB Pay', autopay:'자동납부', 'woori-point-pay':'간편결제' };
+  const paymentLabels = { kbpay:'KB Pay', autopay:'자동납부', 'woori-point-pay':'간편결제', nhpay:'NH pay', kakaopay:'카카오페이', samsungmoney:'삼성월렛 머니', 'kbank-soho-online-pay':'온라인 간편결제' };
   const clone = value => JSON.parse(JSON.stringify(value));
   const number = value => new Intl.NumberFormat('ko-KR',{maximumFractionDigits:5}).format(value);
   const nonNegative = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
   function valueState(value, explicitNone=false) { return value != null ? {state:'value',value} : {state:explicitNone?'none':'unknown',value:null}; }
 
-  function importLegacy(catalog) {
+  function importLegacy(catalog,{cardIds=pilotIds}={}) {
     const documents = [];
     const industryIds = new Set(['coffee','hairsalon','academy','hospital','pharmacy','postpartum-care','daycare','kindergarten','workbook','gas','lpg','golf','luxury-hotel','dutyfree']);
     const serviceIds = new Set(['transit','rail','language-test','overseas','overseas-transit','apartment-fee','city-gas','electricity','social-insurance','insurance','mvno']);
@@ -25,7 +25,7 @@
     targets.push({id:'*',name:'전체 가맹점',kind:'all',category:''});
     for(const [id,name] of [['toeic','TOEIC'],['opic','OPIc'],['teps','TEPS'],['jpt','JPT'],['hsk','HSK']])targets.push({id,name,kind:'brand',category:'교육'});
     for(const [id,name] of [['rail-ktx','KTX'],['rail-srt','SRT'],['rail-itx','ITX'],['express-bus','고속버스'],['intercity-bus','시외버스']])targets.push({id,name,kind:'service',category:'교통'});
-    for (const source of catalog.cards.filter(c => pilotIds.includes(c.id))) {
+    for (const source of catalog.cards.filter(c => cardIds.includes(c.id))) {
       const card = {
         id:source.id,name:source.name,issuer:source.issuer,kind:source.kind,reward_medium:source.rewardMedium,
         note:source.note || '',review_status:'pending',review_note:'',revision:0,
@@ -37,7 +37,7 @@
       const addLimit = (id,name,scope,period,metric,tiers,benefitIds=[],parentId=null) => {
         const found = doc.limits.find(l => l.id === id);
         if (found) { found.benefit_ids = [...new Set([...found.benefit_ids,...benefitIds])]; return found; }
-        const rewardUnit=card.reward_medium==='스타벅스 별'?'STAR':card.kind==='적립형'?'POINT':'KRW';
+        const rewardUnit=benefitIds.length?doc.benefits.find(b=>b.id===benefitIds[0]).reward_unit:card.reward_medium==='스타벅스 별'?'STAR':card.kind==='적립형'?'POINT':'KRW';
         const limit = {id,card_id:card.id,name,scope,period,metric,unit:metric==='count'?'COUNT':metric==='spend'?'KRW':rewardUnit,state:'value',tiers,benefit_ids:benefitIds,parent_id:parentId,sort_order:doc.limits.length};
         doc.limits.push(limit); return limit;
       };
@@ -130,6 +130,10 @@
       if(b.rule_type==='fixed') assert(nonNegative(b.reward_amount),`${label}: 정액을 입력하세요.`);
       if(b.rule_type==='accumulated') assert(nonNegative(b.unit_amount)&&b.unit_amount>0&&nonNegative(b.reward_amount)&&b.rule_config?.period==='month'&&typeof b.rule_config?.carry_over==='boolean',`${label}: 누적 기준금액·지급량·기간·이월 여부를 확인하세요.`);
       assert(b.rule_config?.version===1,`${label}: 규칙 버전 오류`);
+      const {valid_from:from,valid_through:through,weekend_rate_percent:weekend}=b.rule_config||{};
+      const validDate=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&!isNaN(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+      assert((from==null||validDate(from))&&(through==null||validDate(through))&&(!from||!through||from<=through),`${label}: 혜택 적용 기간 오류`);
+      assert(weekend==null||b.rule_type==='percent'&&nonNegative(weekend)&&weekend<=100,`${label}: 주말 혜택률 오류`);
       if(b.rule_type==='tiered') {
         const tiers=b.rule_config?.tiers;
         assert(Array.isArray(tiers)&&tiers.length>0,`${label}: 금액 구간이 없습니다.`);

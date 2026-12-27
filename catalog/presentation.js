@@ -6,10 +6,12 @@
   const rewardKinds={discount:'할인',cashback:'캐시백',point:'적립',service:'서비스'};
   const unit=(value,id)=>`${M.number(value)}${M.units[id]||id}`;
   function title(b,targets){
+    if(b.rule_config.title_text)return b.rule_config.title_text;
     if(b.payment_method&&b.targets.some(t=>t.effect==='include'&&t.target_id==='*'))return b.rule_config.payment_label||M.paymentLabels[b.payment_method]||b.payment_method;
     return b.targets.some(t=>t.effect==='include')?M.targetText(b,targets):b.display_name;
   }
   function reward(b){
+    if(b.rule_type==='percent'&&b.rule_config.weekend_rate_percent!=null)return `평일 ${M.number(b.rate_percent)}% · 주말${b.rule_config.weekend_includes_holidays?'·공휴일':''} ${M.number(b.rule_config.weekend_rate_percent)}%`;
     if(b.rule_type==='service')return b.rule_config.service_text||'서비스';
     if(b.rule_type==='tiered'){
       const rates=b.rule_config.tiers.map(t=>t.rate_percent);
@@ -48,6 +50,8 @@
   function fields(doc,b,targets){
     const list=[{label:'전월 실적',value:M.conditionText(b,'min_spend'),unknown:b.min_spend_state==='unknown'},
       {label:'건당 이용 조건',value:M.conditionText(b,'min_amount'),unknown:b.min_amount_state==='unknown'}];
+    const {valid_from:from,valid_through:through}=b.rule_config;
+    if(from||through)list.push({label:'적용 기간',value:from&&through?`${from} ~ ${through}`:from?`${from}부터`:`${through}까지`});
     const order={transaction:0,day:1,month:2,half_year:3,year:4};
     const individual=doc.limits.filter(l=>l.scope==='benefit'&&l.benefit_ids.includes(b.id)).sort((a,c)=>order[a.period]-order[c.period]||({reward:0,count:1,spend:2}[a.metric]-{reward:0,count:1,spend:2}[c.metric]));
     const shared=doc.limits.filter(l=>l.scope==='shared'&&l.benefit_ids.includes(b.id));
